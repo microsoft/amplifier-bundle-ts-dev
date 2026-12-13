@@ -20,32 +20,35 @@ def find_project_root(start_path: Path | None = None) -> Path | None:
     return None
 
 
-def load_config(project_root: Path | None = None) -> CheckConfig:
+def load_config(project_root: Path | None = None, *, overrides: dict[str, Any] | None = None) -> CheckConfig:
     """Load configuration from package.json or use defaults.
 
-    Looks for configuration in package.json under "amplifier-ts-dev" key.
+    Supports "amplifier-ts-dev" and the preferred "amplifier": {"ts-check": ...}.
+    Explicit host overrides win; project files cannot authorize executable checks.
     Falls back to sensible defaults if not found.
     """
     if project_root is None:
         project_root = find_project_root()
 
-    if project_root is None:
-        return CheckConfig()
-
-    package_json = project_root / "package.json"
-    if not package_json.resolve().is_relative_to(project_root.resolve()) or not package_json.exists():
-        return CheckConfig()
-
-    try:
-        with open(package_json) as f:
-            pkg: dict[str, Any] = json.load(f)
-
-        config_data: dict[str, Any] = dict(pkg.get("amplifier-ts-dev", {}))
-        # Workspace files cannot grant permission to execute workspace-controlled code.
-        config_data.pop("allow_external_tools", None)
-        return CheckConfig.from_dict(config_data)
-    except (json.JSONDecodeError, OSError):
-        return CheckConfig()
+    config_data: dict[str, Any] = {}
+    if project_root is not None:
+        package_json = project_root / "package.json"
+        if package_json.resolve().is_relative_to(project_root.resolve()) and package_json.exists():
+            try:
+                with open(package_json) as f:
+                    pkg = json.load(f)
+                legacy = pkg.get("amplifier-ts-dev", {})
+                amplifier = pkg.get("amplifier", {})
+                nested = amplifier.get("ts-check", {}) if isinstance(amplifier, dict) else {}
+                if isinstance(legacy, dict):
+                    config_data.update(legacy)
+                if isinstance(nested, dict):
+                    config_data.update(nested)
+            except (ValueError, OSError, AttributeError):
+                pass
+    config_data.pop("allow_external_tools", None)
+    config_data.update(overrides or {})
+    return CheckConfig.from_dict(config_data)
 
 
 def has_eslint_config(project_root: Path | None = None) -> bool:

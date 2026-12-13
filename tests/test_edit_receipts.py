@@ -176,3 +176,68 @@ def test_resolved_target_does_not_enable_external_tools(checked):
     assert checker.call_count == 1
     assert hook.check_config.allow_external_tools is False
     assert not any((hook.check_config.enable_eslint, hook.check_config.enable_prettier, hook.check_config.enable_tsc))
+
+
+@pytest.mark.parametrize("success", [True, False])
+@pytest.mark.parametrize("count", [1, 3])
+def test_patch_committed_destinations_including_partial_failure(checked, success, count):
+    class Identity:
+        pass
+
+    hook, checker, root = checked
+    call = SimpleNamespace(name="apply_patch", call_id="patch", identity=Identity())
+    hook.coordinator = Mock()
+    hook.coordinator.get_capability.return_value.current_call.return_value = call
+    targets = []
+    for i in range(count):
+        target = root / f"destination{i}.ts"
+        target.write_text("const x = 1;\n")
+        targets.append(str(target))
+        asyncio.run(hook.observe_patch("apply-patch:applied", {"written_path": str(target)}))
+        asyncio.run(hook.observe_patch("apply-patch:applied", {"written_path": str(target)}))
+    deleted = root / "deleted.ts"
+    deleted.write_text("x")
+    asyncio.run(hook.observe_patch("apply-patch:applied", {"written_path": str(deleted)}))
+    deleted.unlink()
+    invoke(hook, {"tool_name": "apply_patch", "tool_call_id": "wrong"})
+    checker.assert_not_called()
+    invoke(hook, {"tool_name": "apply_patch", "tool_call_id": "patch", "result": {"success": success}})
+    assert checker.call_args.args[0] == targets
+    assert checker.call_count == 1 and not hook.patch_writes
+    invoke(hook, {"tool_name": "apply_patch", "tool_call_id": "patch"})
+    assert checker.call_count == 1
+
+
+def test_cancelled_patch_expires_without_post_and_cannot_leak(checked):
+    import gc
+    import weakref
+
+    class Identity:
+        pass
+
+    hook, checker, root = checked
+    call = SimpleNamespace(name="apply_patch", call_id="cancelled", identity=Identity())
+    hook.coordinator = Mock()
+    dispatch = hook.coordinator.get_capability.return_value
+    dispatch.current_call.return_value = call
+    path = root / "source.ts"
+    path.write_text("x")
+    asyncio.run(hook.observe_patch("apply-patch:applied", {"written_path": str(path)}))
+    ref = weakref.ref(call.identity)
+    assert len(hook.patch_writes) == 1
+    dispatch.current_call.return_value = None
+    del call
+    gc.collect()
+    assert ref() is None and not hook.patch_writes
+    invoke(hook, {"tool_name": "apply_patch", "tool_call_id": "cancelled"})
+    checker.assert_not_called()
+
+
+def test_patch_observations_require_active_dispatcher_and_absolute_destination(checked):
+    hook, checker, root = checked
+    path = root / "source.ts"
+    path.write_text("x")
+    for payload in [{"written_path": str(path)}, {"written_path": "source.ts"}, {"path": str(path)}, {}]:
+        asyncio.run(hook.observe_patch("apply-patch:applied", payload))
+    assert not hook.patch_writes
+    checker.assert_not_called()

@@ -27,10 +27,10 @@ Comprehensive TypeScript/JavaScript development tools for [Amplifier](https://gi
 ```yaml
 # In your bundle.yaml
 includes:
-  - bundle: git+https://github.com/microsoft/amplifier-bundle-ts-dev@v0.1.4
+  - bundle: git+https://github.com/microsoft/amplifier-bundle-ts-dev@v0.2.0
 ```
 
-The bundle and its two module sources use `v0.1.4`. Amplifier Core remains a
+The bundle, shared checker, and both module sources use `v0.2.0`. Amplifier Core remains a
 host-provided peer. The external TypeScript LSP bundle still tracks its existing
 `main` source, so this is not a lock of all dependencies.
 
@@ -40,6 +40,16 @@ This gives you:
 - All four expert agents (ts-dev, react-dev, nextjs-dev, node-dev)
 
 ### Stable releases
+
+`v0.2.0` adds non-executing file/function size and lexical complexity advisories
+for TS/JS, including committed `apply_patch` destinations and partial writes.
+The default development hook runs `[stubs, structure, complexity]`. For quiet,
+default-on feedback without agents, LSP, or external tools, include only:
+
+```yaml
+includes:
+  - bundle: git+https://github.com/microsoft/amplifier-bundle-ts-dev@v0.2.0#subdirectory=behaviors/ts-edit-feedback.yaml
+```
 
 `v0.1.4` checks the confirmed output path after successful edits and skips
 explicitly failed writes. Shared checker behavior and execution authorization
@@ -58,8 +68,7 @@ and preserves formatting warnings. It keeps existing execution authorization
 and checking defaults.
 
 Releases are Git tags and GitHub source releases. The bundle, behavior, and modules
-advance together and pin their module sources to the release tag. The unchanged
-shared library retains its own `0.1.2` version and dependency pin. Maintainers
+advance together and pin their module sources and shared library to the release tag. Maintainers
 qualify the built packages and dependency resolution before tagging the reviewed
 main commit. No package-registry publication is implied. Use the
 GitHub release notes for the change summary and qualification limits.
@@ -71,8 +80,7 @@ library. Each module declares the released library as an ordinary dependency,
 so installing either module also installs its checker. Amplifier Core remains a
 host-provided peer. No sibling checkout or manual `PYTHONPATH` setup is required.
 
-The dependency currently pins `v0.1.2`, whose checker includes the compiler-failure
-fixes described above. Maintainers must update and qualify this pin whenever the
+The dependency pins `v0.2.0`. Maintainers must update and qualify this pin whenever the
 shared checker changes; a root library change alone does not update already
 released modules. Keep Core outside module dependency resolution.
 
@@ -84,6 +92,26 @@ released modules. Keep Core outside module dependency resolution.
 | **Format** | Prettier | Code formatting |
 | **Types** | tsc | TypeScript type errors |
 | **Stubs** | custom | TODOs, console.log, 'any' types, placeholders |
+| **Structure** | pure Python | Physical file lines >500, function spans >100 |
+| **Complexity** | pure Python | Estimated per-function decisions >20 |
+
+The fast path requires no Node tools and reads each source once, up to 1 MiB.
+Oversized, unreadable, binary or incomplete-brace inputs produce explicit
+`STRUCTURE-SKIPPED` advisories, not a clean claim. Generated/vendor directories,
+`node_modules`, `dist`, `build`, `.next`, `coverage`, minified/bundled JS and
+`.d.ts` files are excluded by default. Clean feedback is silent in
+`ts-edit-feedback`; identical findings are suppressed in a bounded 256-file
+history, while changed line/complexity scores reappear.
+
+Function spans and complexity are **lexical estimates**, not parser-backed
+metrics. Ordinary declarations, methods and block/expression arrows are
+recognized. Comments, strings, regex literals and template contents (including
+interpolations) are ignored. Nested functions are scored separately; unusual
+TypeScript signatures, JSX and conditional types may be undercounted or
+misclassified. Ambiguous slash-delimited expressions are conservatively treated
+as regex literals, which can undercount division expressions. These warnings are review prompts, not reasons to fragment
+cohesive code. Explicitly selected/trusted ESLint keeps its own configured
+`complexity` findings; the fallback does not duplicate them for that file.
 
 ESLint and Prettier report execution/configuration failures or unusable output as
 `CHECK-FAILED` errors. Prettier formatting differences remain warnings; a failed
@@ -153,6 +181,30 @@ compiler warnings remain advisory.
 
 Configure via `package.json`:
 
+Fast-check thresholds can use the preferred section below (the legacy
+`amplifier-ts-dev` section remains supported). Module `check_options` or direct
+hook threshold options override project values; neither project section can
+enable external execution.
+
+```json
+{
+  "amplifier": {
+    "ts-check": {
+      "max_file_lines": 500,
+      "max_function_lines": 100,
+      "max_complexity": 20,
+      "max_structure_bytes": 1048576,
+      "structure_exclude_patterns": ["node_modules/**", "dist/**", "*.d.ts"]
+    }
+  }
+}
+```
+
+Exclusion lists replace the defaults. All eight extensions (`.ts`, `.tsx`, `.js`,
+`.jsx`, `.mts`, `.mjs`, `.cts`, `.cjs`) are supported. The Python API also accepts
+`enable_structure_check=True` and `enable_complexity_check=True` in `CheckConfig`;
+they default to false for backwards compatibility with explicit-check callers.
+
 ```json
 {
   "amplifier-ts-dev": {
@@ -201,7 +253,7 @@ hooks:
 When enabled, the hook automatically runs checks after TypeScript/JavaScript file edits:
 
 1. You write/edit a `.ts`, `.tsx`, `.js`, or `.jsx` file
-2. Hook triggers the built-in stub check only
+2. Hook triggers built-in stubs, structure and complexity (no subprocesses)
 3. Issues are injected into agent context
 4. Agent is aware of problems immediately
 
@@ -211,7 +263,7 @@ configuration to opt in. For example, `checks: [eslint, prettier, tsc, stubs]`
 restores all checks. Enabling external tools permits project-local binaries and
 project configuration/plugins to execute, so only opt in for workspaces you trust.
 
-This creates a tight feedback loop for stub issues without running executables
+This creates a tight feedback loop for code issues without running executables
 on every edit. Module configuration can extend it with executable checks when needed.
 
 ## Architecture

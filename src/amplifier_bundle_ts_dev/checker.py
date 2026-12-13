@@ -6,6 +6,7 @@ This module contains all the checking logic, shared by:
 """
 
 import json
+import os
 import re
 import shutil
 import subprocess
@@ -20,6 +21,8 @@ from .models import CheckConfig
 from .models import CheckResult
 from .models import Issue
 from .models import Severity
+from .structure import analyze_file
+from .structure import is_excluded
 
 
 class TypeScriptChecker:
@@ -95,7 +98,51 @@ class TypeScriptChecker:
             stub_result = self._run_stub_check(path_strs)
             results = results.merge(stub_result)
 
+        if self.config.enable_structure_check or self.config.enable_complexity_check:
+            eslint_complexity = {
+                (self.working_dir / i.file).resolve()
+                for i in results.issues
+                if i.source == "eslint" and i.code == "complexity" and i.file
+            }
+            results = results.merge(self._run_structure(path_strs, eslint_complexity))
+
         return results
+
+    def _run_structure(self, paths: list[str], eslint_complexity: set[Path]) -> CheckResult:
+        """Scan selected files without subprocesses, pruning generated directories."""
+        issues = []
+        seen: set[Path] = set()
+        candidates = []
+        for value in paths:
+            path = Path(value)
+            if path.is_dir():
+                for directory, dirs, files in os.walk(path):
+                    dirs[:] = [
+                        d
+                        for d in dirs
+                        if not is_excluded(Path(directory) / d / "_", self.config.structure_exclude_patterns)
+                    ]
+                    candidates.extend(Path(directory) / f for f in files if Path(f).suffix in self.ALL_EXTENSIONS)
+            else:
+                candidates.append(path)
+        for path in candidates:
+            if is_excluded(path, self.config.structure_exclude_patterns):
+                continue
+            try:
+                canonical = Path(validate_paths([path], self.workspace_root, self.working_dir)[0])
+            except ValueError as exc:
+                issues.append(Issue(str(path), 0, 0, "INVALID-PATH", str(exc), Severity.ERROR, "structure"))
+                continue
+            if canonical in seen:
+                continue
+            seen.add(canonical)
+            issues.extend(analyze_file(canonical, self.config, skip_complexity=canonical in eslint_complexity))
+        checks = []
+        if self.config.enable_structure_check:
+            checks.append("structure")
+        if self.config.enable_complexity_check:
+            checks.append("complexity")
+        return CheckResult(issues=issues, checks_run=checks)
 
     def check_content(self, content: str, filename: str = "stdin.ts") -> CheckResult:
         """Check TypeScript/JavaScript content string.

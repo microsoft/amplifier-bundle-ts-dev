@@ -453,15 +453,17 @@ def test_mounted_adapters_do_not_authorize_parent_by_discovery(adapter, workspac
 
 
 @pytest.mark.parametrize("adapter", ["hooks"], indirect=True)
-def test_behavior_default_hook_runs_only_stubs(adapter, workspace):
+def test_behavior_default_hook_runs_only_nonexecuting_checks(adapter, workspace):
     source = workspace / "file.ts"
     source.write_text("// TODO: DEFAULT_HOOK_MARKER\n")
     behavior = (ROOT / "behaviors" / "ts-dev.yaml").read_text()
     expected_hook_checks = """      checks:
         - stubs
+        - structure
+        - complexity
 """
     assert expected_hook_checks in behavior
-    handler = mounted_handler(adapter, workspace, {"checks": ["stubs"]})
+    handler = mounted_handler(adapter, workspace, {"checks": ["stubs", "structure", "complexity"]})
 
     with patch.object(shared_core.subprocess, "run") as run:
         result = invoke_handler(adapter, handler, "file.ts")

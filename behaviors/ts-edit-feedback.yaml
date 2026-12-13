@@ -1,0 +1,12 @@
+bundle:
+  name: ts-edit-feedback
+  version: 0.2.0
+  description: Fast advisory feedback for edited TypeScript and JavaScript files
+
+hooks:
+  - module: hooks-ts-check
+    source: ../modules/hooks-ts-check
+    config:
+      checks: [structure, complexity]
+      allow_external_tools: false
+      show_clean: false

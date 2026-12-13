@@ -78,7 +78,10 @@ Returns:
                 },
                 "checks": {
                     "type": "array",
-                    "items": {"type": "string", "enum": ["eslint", "prettier", "tsc", "stubs"]},
+                    "items": {
+                        "type": "string",
+                        "enum": ["eslint", "prettier", "tsc", "stubs", "structure", "complexity"],
+                    },
                     "description": "Specific checks to run (default: all)",
                 },
             },
@@ -101,13 +104,15 @@ Returns:
         project_root = find_project_root(self.working_dir)
         if project_root is None or not project_root.is_relative_to(self.workspace_root):
             project_root = self.working_dir
-        config = load_config(project_root=project_root)
+        config = load_config(project_root=project_root, overrides=self.module_config.get("check_options"))
         config.allow_external_tools = self.module_config.get("allow_external_tools") is True
         if checks:
             config.enable_eslint = "eslint" in checks
             config.enable_prettier = "prettier" in checks
             config.enable_tsc = "tsc" in checks
             config.enable_stub_check = "stubs" in checks
+            config.enable_structure_check = "structure" in checks
+            config.enable_complexity_check = "complexity" in checks
 
         # Run checks
         if content:
@@ -162,6 +167,6 @@ async def mount(coordinator: Any, config: dict[str, Any] | None = None) -> dict[
 
     return {
         "name": "tool-ts-check",
-        "version": "0.1.4",
+        "version": "0.2.0",
         "provides": ["ts_check"],
     }
