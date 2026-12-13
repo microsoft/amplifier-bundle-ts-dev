@@ -122,6 +122,27 @@ class CheckConfig:
     enable_tsc: bool = True
     enable_stub_check: bool = True
     allow_external_tools: bool = False
+    enable_structure_check: bool = False
+    enable_complexity_check: bool = False
+    max_file_lines: int = 500
+    max_function_lines: int = 100
+    max_complexity: int = 20
+    max_structure_bytes: int = 1_048_576
+    structure_exclude_patterns: list[str] = field(
+        default_factory=lambda: [
+            "node_modules/**",
+            "dist/**",
+            "build/**",
+            ".next/**",
+            "coverage/**",
+            "generated/**",
+            "vendor/**",
+            "*.min.js",
+            "*.min.mjs",
+            "*.d.ts",
+            "*.bundle.js",
+        ]
+    )
 
     # Paths to exclude
     exclude_patterns: list[str] = field(
@@ -162,5 +183,26 @@ class CheckConfig:
             enable_tsc=data.get("enable_tsc", True),
             enable_stub_check=data.get("enable_stub_check", True),
             allow_external_tools=data.get("allow_external_tools", False),
+            enable_structure_check=data.get("enable_structure_check", False),
+            enable_complexity_check=data.get("enable_complexity_check", False),
+            max_file_lines=cls._positive_int(data, "max_file_lines", 500),
+            max_function_lines=cls._positive_int(data, "max_function_lines", 100),
+            max_complexity=cls._positive_int(data, "max_complexity", 20),
+            max_structure_bytes=cls._positive_int(data, "max_structure_bytes", 1_048_576),
+            structure_exclude_patterns=cls._patterns(data),
             exclude_patterns=data.get("exclude_patterns", cls().exclude_patterns),
+        )
+
+    @staticmethod
+    def _positive_int(data: dict[str, Any], key: str, default: int) -> int:
+        value = data.get(key)
+        return value if type(value) is int and value > 0 else default
+
+    @classmethod
+    def _patterns(cls, data: dict[str, Any]) -> list[str]:
+        value = data.get("structure_exclude_patterns")
+        return (
+            value
+            if isinstance(value, list) and all(isinstance(p, str) for p in value)
+            else cls().structure_exclude_patterns
         )
